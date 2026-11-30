@@ -34,8 +34,40 @@ jobs:
           mkdir bld
           cd bld
           ../configure --disable-tcl
-          make sqlite3.c
-          ls -l sqlite3.c sqlite3.h sqlite3ext.h
+          make sqlite3.c shell.c
+          ls -l sqlite3.c sqlite3.h sqlite3ext.h shell.c
+
+      # Build the sqlite3 command-line shell as one self-contained
+      # iOS arm64 executable.  SQLite is compiled straight into it; the
+      # only dynamic dependency is libSystem, which Apple does not allow
+      # to be linked statically.  system() and pipes are not available
+      # on iOS, so those shell features are compiled out.
+      - name: Build sqlite3 CLI for iOS (arm64)
+        run: |
+          set -euo pipefail
+          mkdir -p cli
+          xcrun --sdk iphoneos clang -o cli/sqlite3 \
+            -arch arm64 \
+            -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -miphoneos-version-min=$IOS_MIN \
+            $CFLAGS_COMMON \
+            -DSQLITE_NOHAVE_SYSTEM \
+            -DSQLITE_OMIT_POPEN \
+            -Ibld bld/shell.c bld/sqlite3.c
+          xcrun --sdk iphoneos strip -x cli/sqlite3
+          codesign --force --sign - cli/sqlite3
+          file cli/sqlite3
+          ls -l cli/sqlite3
+          echo "--- linked libraries"
+          otool -L cli/sqlite3
+          echo "--- build version"
+          otool -l cli/sqlite3 | grep -A4 LC_BUILD_VERSION
+          otool -l cli/sqlite3 \
+            | grep -A2 LC_BUILD_VERSION | grep -qE 'platform (2|IOS)$'
+          if otool -L cli/sqlite3 | tail -n +2 | grep -v libSystem; then
+            echo "Unexpected dynamic dependency" >&2
+            exit 1
+          fi
 
       - name: Compile for iOS device and simulator
         run: |
@@ -93,6 +125,15 @@ jobs:
           cd out
           zip -qry ../SQLite3-ios.xcframework.zip SQLite3.xcframework
           tar czf ../sqlite3-ios-libs.tar.gz iphoneos iphonesimulator include
+
+      # Tar the binary so the executable bit survives the download.
+      - name: Package CLI
+        run: tar czf sqlite3-ios-arm64-cli.tar.gz -C cli sqlite3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sqlite3-ios-cli
+          path: sqlite3-ios-arm64-cli.tar.gz
 
       - uses: actions/upload-artifact@v4
         with:
