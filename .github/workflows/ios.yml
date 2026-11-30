@@ -56,10 +56,6 @@ jobs:
             xcrun --sdk $sdk libtool -static \
               -o $OUT/lib/libsqlite3-$sdk-$arch.a \
               $OUT/obj/sqlite3-$sdk-$arch.o
-            $cc -dynamiclib $OUT/obj/sqlite3-$sdk-$arch.o \
-              -o $OUT/lib/libsqlite3-$sdk-$arch.dylib \
-              -arch $arch -isysroot "$sysroot" $minflag \
-              -install_name @rpath/libsqlite3.dylib
           }
 
           build iphoneos        arm64  -miphoneos-version-min=$IOS_MIN
@@ -73,22 +69,10 @@ jobs:
             $OUT/lib/libsqlite3-iphonesimulator-x86_64.a \
             -output $OUT/iphonesimulator/libsqlite3.a
 
-          cp $OUT/lib/libsqlite3-iphoneos-arm64.dylib \
-            $OUT/iphoneos/libsqlite3.dylib
-          lipo -create \
-            $OUT/lib/libsqlite3-iphonesimulator-arm64.dylib \
-            $OUT/lib/libsqlite3-iphonesimulator-x86_64.dylib \
-            -output $OUT/iphonesimulator/libsqlite3.dylib
-
           xcodebuild -create-xcframework \
             -library $OUT/iphoneos/libsqlite3.a -headers $OUT/include \
             -library $OUT/iphonesimulator/libsqlite3.a -headers $OUT/include \
             -output $OUT/SQLite3.xcframework
-
-          xcodebuild -create-xcframework \
-            -library $OUT/iphoneos/libsqlite3.dylib -headers $OUT/include \
-            -library $OUT/iphonesimulator/libsqlite3.dylib -headers $OUT/include \
-            -output $OUT/SQLite3-dynamic.xcframework
 
       # Confirm that the objects really target iOS (platform IOS /
       # IOSSIMULATOR in LC_BUILD_VERSION), not macOS.
@@ -102,24 +86,12 @@ jobs:
           done
           otool -l out/obj/sqlite3-iphoneos-arm64.o \
             | grep -A2 LC_BUILD_VERSION | grep -qE 'platform (2|IOS)$'
-          for f in out/iphoneos/libsqlite3.dylib \
-                   out/iphonesimulator/libsqlite3.dylib; do
-            echo "== $f"
-            file "$f"
-            otool -L "$f"
-            otool -l "$f" | grep -A4 LC_BUILD_VERSION | grep -E 'platform|minos'
-          done
-          otool -l out/iphoneos/libsqlite3.dylib \
-            | grep -A2 LC_BUILD_VERSION | grep -qE 'platform (2|IOS)$'
-          nm -gU out/iphoneos/libsqlite3.dylib | grep -q '_sqlite3_open_v2$'
-          find out/SQLite3.xcframework out/SQLite3-dynamic.xcframework -maxdepth 2
+          find out/SQLite3.xcframework -maxdepth 2
 
       - name: Package
         run: |
           cd out
           zip -qry ../SQLite3-ios.xcframework.zip SQLite3.xcframework
-          zip -qry ../SQLite3-ios-dynamic.xcframework.zip \
-            SQLite3-dynamic.xcframework
           tar czf ../sqlite3-ios-libs.tar.gz iphoneos iphonesimulator include
 
       - uses: actions/upload-artifact@v4
@@ -127,5 +99,4 @@ jobs:
           name: sqlite3-ios
           path: |
             SQLite3-ios.xcframework.zip
-            SQLite3-ios-dynamic.xcframework.zip
             sqlite3-ios-libs.tar.gz
