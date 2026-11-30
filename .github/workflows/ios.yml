@@ -1,4 +1,4 @@
-name: Build for iOS
+name: Build sqlite3 CLI for iOS
 
 on:
   push:
@@ -35,7 +35,7 @@ jobs:
           cd bld
           ../configure --disable-tcl
           make sqlite3.c shell.c
-          ls -l sqlite3.c sqlite3.h sqlite3ext.h shell.c
+          ls -l sqlite3.c sqlite3.h shell.c
 
       # Build the sqlite3 command-line shell as one self-contained
       # iOS arm64 executable.  SQLite is compiled straight into it; the
@@ -69,63 +69,6 @@ jobs:
             exit 1
           fi
 
-      - name: Compile for iOS device and simulator
-        run: |
-          set -euo pipefail
-          OUT=$PWD/out
-          mkdir -p $OUT/obj $OUT/lib $OUT/include
-          cp bld/sqlite3.h bld/sqlite3ext.h $OUT/include/
-
-          build() {
-            local sdk=$1 arch=$2 minflag=$3
-            local cc sysroot
-            cc=$(xcrun --sdk $sdk --find clang)
-            sysroot=$(xcrun --sdk $sdk --show-sdk-path)
-            echo "== $sdk / $arch =="
-            $cc -c bld/sqlite3.c -o $OUT/obj/sqlite3-$sdk-$arch.o \
-              -arch $arch -isysroot "$sysroot" $minflag \
-              $CFLAGS_COMMON
-            xcrun --sdk $sdk libtool -static \
-              -o $OUT/lib/libsqlite3-$sdk-$arch.a \
-              $OUT/obj/sqlite3-$sdk-$arch.o
-          }
-
-          build iphoneos        arm64  -miphoneos-version-min=$IOS_MIN
-          build iphonesimulator arm64  -mios-simulator-version-min=$IOS_MIN
-          build iphonesimulator x86_64 -mios-simulator-version-min=$IOS_MIN
-
-          mkdir -p $OUT/iphoneos $OUT/iphonesimulator
-          cp $OUT/lib/libsqlite3-iphoneos-arm64.a $OUT/iphoneos/libsqlite3.a
-          lipo -create \
-            $OUT/lib/libsqlite3-iphonesimulator-arm64.a \
-            $OUT/lib/libsqlite3-iphonesimulator-x86_64.a \
-            -output $OUT/iphonesimulator/libsqlite3.a
-
-          xcodebuild -create-xcframework \
-            -library $OUT/iphoneos/libsqlite3.a -headers $OUT/include \
-            -library $OUT/iphonesimulator/libsqlite3.a -headers $OUT/include \
-            -output $OUT/SQLite3.xcframework
-
-      # Confirm that the objects really target iOS (platform IOS /
-      # IOSSIMULATOR in LC_BUILD_VERSION), not macOS.
-      - name: Verify platform
-        run: |
-          set -euo pipefail
-          for f in out/obj/*.o; do
-            echo "== $f"
-            lipo -info "$f"
-            otool -l "$f" | grep -A4 LC_BUILD_VERSION | grep -E 'platform|minos'
-          done
-          otool -l out/obj/sqlite3-iphoneos-arm64.o \
-            | grep -A2 LC_BUILD_VERSION | grep -qE 'platform (2|IOS)$'
-          find out/SQLite3.xcframework -maxdepth 2
-
-      - name: Package
-        run: |
-          cd out
-          zip -qry ../SQLite3-ios.xcframework.zip SQLite3.xcframework
-          tar czf ../sqlite3-ios-libs.tar.gz iphoneos iphonesimulator include
-
       # Tar the binary so the executable bit survives the download.
       - name: Package CLI
         run: tar czf sqlite3-ios-arm64-cli.tar.gz -C cli sqlite3
@@ -134,10 +77,3 @@ jobs:
         with:
           name: sqlite3-ios-cli
           path: sqlite3-ios-arm64-cli.tar.gz
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sqlite3-ios
-          path: |
-            SQLite3-ios.xcframework.zip
-            sqlite3-ios-libs.tar.gz
